@@ -315,11 +315,39 @@ body {
   transform-style: preserve-3d;
 }
 
-/* 博客全文样式。展开状态由原生 hidden 属性控制。 */
+/* Animate the measured content height, including asynchronous content changes. */
 .post-full-content {
+  box-sizing: content-box;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  margin-top: 0;
+  border-top: 0 solid var(--border-color);
+  padding-top: 0;
+  transition:
+    height 0.35s ease,
+    opacity 0.25s ease,
+    margin-top 0.35s ease,
+    border-top-width 0.35s ease,
+    padding-top 0.35s ease,
+    visibility 0s linear 0.35s;
+}
+
+.post-full-content.is-expanded {
+  height: var(--post-content-height, 0px);
+  opacity: 1;
+  visibility: visible;
   margin-top: 1rem;
-  border-top: 1px solid var(--border-color);
+  border-top-width: 1px;
   padding-top: 1rem;
+  transition-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-full-content {
+    transition: none;
+  }
 }
 
 /* 强制去掉 Prism 主题背景，确保涟漪可见 */
@@ -329,6 +357,7 @@ body {
 }
 
 .post-full-content .rendered-content {
+  display: flow-root;
   background-color: transparent;
   border-radius: 0;
   padding: 0;
@@ -538,6 +567,36 @@ body {
   transform: translateZ(-10px);
 }
 
+/* Permanent visual redaction. The original text remains selectable/copyable. */
+.post--redacted .redacted-character {
+  display: inline-block;
+  margin-inline: 0.025em;
+  line-height: 0.9;
+  white-space: pre;
+  background: currentColor;
+  color: inherit;
+  -webkit-text-fill-color: transparent !important;
+  -webkit-text-stroke: 0 transparent !important;
+  text-shadow: none !important;
+}
+
+.post--redacted .redacted-character::selection {
+  background: transparent;
+  color: inherit;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+
+.post--redacted li::marker {
+  content: '■ ';
+  color: inherit;
+}
+
+.post--redacted :is(img, video, iframe, svg) {
+  background: #000;
+  filter: brightness(0) !important;
+}
+
 /* 仅正文段落需要间距与字号 */
 .post-full-content .rendered-content p {
   margin-bottom: 0.8rem;
@@ -649,6 +708,72 @@ pre code,
   border: none !important;
   /* 让播放器背景色与您的博客主题背景色保持一致 */
   background: var(--unified-background) !important;
+}
+
+/* Tint the artwork with the page palette while keeping its luminance detail. */
+#aplayer .aplayer-pic {
+  isolation: isolate;
+  background-color: var(--text-color) !important;
+  background-blend-mode: luminosity;
+}
+
+#aplayer .aplayer-pic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--unified-background);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+#aplayer .aplayer-pic .aplayer-button {
+  z-index: 1;
+}
+
+#aplayer .aplayer-info {
+  border-bottom: 0;
+}
+
+#aplayer.aplayer-waveform .aplayer-music {
+  margin-bottom: 6px;
+}
+
+#aplayer.aplayer-waveform .aplayer-controller {
+  align-items: center;
+  height: 24px;
+}
+
+#aplayer.aplayer-waveform .aplayer-bar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  touch-action: none;
+}
+
+#aplayer.aplayer-waveform .aplayer-bar {
+  opacity: 0;
+}
+
+#aplayer.aplayer-waveform .aplayer-time {
+  flex-shrink: 0;
+  bottom: 0;
+}
+
+#aplayer .waveform-progress {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#aplayer.aplayer-waveform .aplayer-bar-wrap:focus-visible {
+  outline: 1px solid var(--link-color);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 #aplayer .aplayer-list li {

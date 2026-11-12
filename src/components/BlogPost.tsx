@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -8,6 +10,8 @@ import {
 import { useGlitchEffect } from '../hooks/useGlitchEffect';
 import { useContentPipeline } from '../hooks/useContentPipeline';
 import { documentHead } from '../modules/documentHead';
+import { REDACTED_POST_FILE_PREFIX } from '../utils/blogPost';
+import { redactHtml } from '../utils/redaction';
 import type { BlogPost as BlogPostType } from '../types/blog';
 
 interface BlogPostProps {
@@ -24,17 +28,47 @@ const isTouchDevice =
   typeof window !== 'undefined' &&
   ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
+function renderRedactedText(text: string) {
+  return Array.from(text, (character, index) => (
+    <span className="redacted-character" key={index}>{character}</span>
+  ));
+}
+
 export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) {
+  const isRedacted = post.file.startsWith(REDACTED_POST_FILE_PREFIX);
   // Content pipeline: fetch + parse markdown (skipped when collapsed)
   const { html, summary, loading, error } = useContentPipeline(
     isExpanded ? post.file : null,
   );
 
+  // Mask before insertion so even the first paint cannot expose the text.
+  const renderedHtml = useMemo(() => {
+    const contentHtml = loading ? '<p class="content-loading">正在加载...</p>' : html;
+    return isRedacted ? redactHtml(contentHtml) : contentHtml;
+  }, [html, isRedacted, loading]);
+
   // DOM refs
   const postRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const metaRef = useRef<HTMLParagraphElement>(null);
+  const contentPanelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // Follow lazy-loaded text, font changes, and images without a fixed height cap.
+  useLayoutEffect(() => {
+    const panel = contentPanelRef.current;
+    const content = contentRef.current;
+    if (!panel || !content) return;
+
+    const syncHeight = () => {
+      panel.style.setProperty('--post-content-height', `${content.scrollHeight}px`);
+    };
+    syncHeight();
+
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
 
   // Meta description from content summary (only when expanded)
   useEffect(() => {
@@ -63,7 +97,7 @@ export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) 
 
   // ---- 内容就绪后 Prism 高亮 ----
   useEffect(() => {
-    if (!html || !contentRef.current || !isExpanded) return;
+    if (isRedacted || !html || !contentRef.current || !isExpanded) return;
 
     let cancelled = false;
 
@@ -76,7 +110,7 @@ export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) 
     return () => {
       cancelled = true;
     };
-  }, [html, isExpanded]);
+  }, [html, isExpanded, isRedacted]);
 
   // ---- 点击切换 ----
   const handleClick = (e: MouseEvent<HTMLElement>) => {
@@ -103,22 +137,22 @@ export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) 
 
   // ---- Glitch 效果 ----
   useGlitchEffect(titleRef, {
-    enabled: post.hasGlitchEffect,
-    rhythmEnabled: true,
+    enabled: post.hasGlitchEffect && !isRedacted,
+    rhythmEnabled: false,
     intensity: 'light',
     profile: 'title',
   });
 
   useGlitchEffect(metaRef, {
-    enabled: post.hasGlitchEffect,
-    rhythmEnabled: true,
+    enabled: post.hasGlitchEffect && !isRedacted,
+    rhythmEnabled: false,
     intensity: 'light',
     profile: 'meta',
   });
 
   useGlitchEffect(contentRef, {
-    enabled: post.hasGlitchEffect && !!html && !error,
-    rhythmEnabled: !!html && !error,
+    enabled: post.hasGlitchEffect && !isRedacted && !!html && !error,
+    rhythmEnabled: false,
     paused: !isExpanded,
     intensity: 'heavy',
     profile: 'body',
@@ -128,7 +162,7 @@ export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) 
   return (
     <article
       ref={postRef}
-      className="post"
+      className={`post${isRedacted ? ' post--redacted' : ''}`}
       data-file={post.file}
       data-date={post.dateStr}
       data-title={post.title}
@@ -142,19 +176,23 @@ export default function BlogPost({ post, isExpanded, onToggle }: BlogPostProps) 
       onKeyDown={handleKeyDown}
     >
       <div className="post-content-wrapper">
-        <h3 ref={titleRef}>{post.title}</h3>
-        <p className="post-meta" ref={metaRef}>{post.displayDate}</p>
+        <h3 ref={titleRef}>{isRedacted ? renderRedactedText(post.title) : post.title}</h3>
+        <p className="post-meta" ref={metaRef}>
+          {isRedacted ? renderRedactedText(post.displayDate) : post.displayDate}
+        </p>
 
         <div
-          className="post-full-content"
+          className={`post-full-content${isExpanded ? ' is-expanded' : ''}`}
+          ref={contentPanelRef}
           id={`post-content-${post.dateStr}`}
-          hidden={!isExpanded}
+          aria-hidden={!isExpanded}
+          inert={!isExpanded}
         >
           <div
             className="rendered-content"
             ref={contentRef}
             dangerouslySetInnerHTML={{
-              __html: loading ? '<p class="content-loading">正在加载...</p>' : html,
+              __html: renderedHtml,
             }}
           />
         </div>

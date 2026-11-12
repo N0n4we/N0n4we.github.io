@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import APlayer from 'aplayer';
+import { mountWaveformProgress } from '../modules/waveformProgress';
 import {
   MUSIC_RHYTHM_CALIBRATIONS,
   musicRhythm,
@@ -77,8 +78,7 @@ export default function MusicPlayer() {
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // No visible visualizer remains. The controller keeps a single, lightweight
-  // analyser only to drive page-wide text rhythm.
+  // The logo and progress waveform share one audio source and analyser.
   useEffect(() => {
     musicRhythm.connect(audioElement, rhythmCalibrationRef.current);
     return () => musicRhythm.disconnect(audioElement);
@@ -93,7 +93,7 @@ export default function MusicPlayer() {
 
     const ap = new APlayer({
       container: containerRef.current,
-      listFolded: false,
+      listFolded: true,
       autoplay: false,
       loop: 'all',
       order: 'list',
@@ -104,6 +104,12 @@ export default function MusicPlayer() {
     // Expose the underlying <audio> element for the page-wide rhythm engine.
     const audio = ap.audio;
     if (audio) setAudioElement(audio);
+    const removeWaveform = mountWaveformProgress(
+      containerRef.current,
+      audio,
+      seconds => ap.seek(seconds),
+      () => ap.toggle(),
+    );
 
     ap.on('listswitch', ({ index }) => {
       rhythmCalibrationRef.current = songs[index].rhythmCalibration;
@@ -137,6 +143,7 @@ export default function MusicPlayer() {
 
     return () => {
       removeInteractionListeners();
+      removeWaveform();
       ap.destroy();
     };
   }, []);

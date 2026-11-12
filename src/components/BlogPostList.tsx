@@ -37,7 +37,7 @@ export default function BlogPostList({ expandedPostId, onPostToggle }: BlogPostL
             <p>在 ./blogs/ 目录下添加 .md 文件来创建博客文章。</p>
             <p>文件名格式推荐: <code>YYYYMMDD-your-title.md</code></p>
             <p>
-              在文件名前加 <code>[REDACTED]</code> 可启用文章故障效果。
+              在文件名前加 <code>[REDACTED]</code> 可将文章逐字显示为黑块。
             </p>
           </div>
         )}

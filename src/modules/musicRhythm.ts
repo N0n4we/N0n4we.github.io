@@ -738,6 +738,16 @@ class MusicRhythmController {
     this.setState('idle');
   }
 
+  /** Share the existing analyser with the seek-bar visualizer. */
+  readWaveform(samples: Float32Array<ArrayBuffer>): boolean {
+    if (!this.analyserNode || this.audioContext?.state !== 'running') {
+      samples.fill(0);
+      return false;
+    }
+    this.analyserNode.getFloatTimeDomainData(samples);
+    return true;
+  }
+
   setPlaying(isPlaying: boolean): void {
     this.desiredPlaying = isPlaying;
 
