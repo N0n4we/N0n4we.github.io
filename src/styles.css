@@ -1,10 +1,16 @@
-/* ---------- JetBrains Mono Nerd Font ---------- */
+/* Symbols Nerd Font v3.5.1. Load Codicons separately for titles that only use those icons. */
 @font-face {
-  font-family: 'JetBrains Mono Nerd';
-  src: url('https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.1.1/patched-fonts/JetBrainsMono/Regular/JetBrainsMonoNerdFont-Regular.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
+  font-family: 'Symbols Nerd Font';
+  src: url('/fonts/nerd-fonts/SymbolsNerdFont-Codicons.woff2') format('woff2');
   font-display: swap;
+  unicode-range: U+EA60-EC84;
+}
+
+@font-face {
+  font-family: 'Symbols Nerd Font';
+  src: url('/fonts/nerd-fonts/SymbolsNerdFont-Regular.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+E000-EA5F, U+EC85-F8FF, U+F0000-FFFFD, U+100000-10FFFD;
 }
 
 /* ---------- Groutpix Flow Font ---------- */
@@ -14,22 +20,6 @@
     url('https://db.onlinewebfonts.com/t/78fd1a343af63d5f923ecbfdd170d05c.woff') format('woff');
   font-weight: normal;
   font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'JetBrains Mono Nerd';
-  src: url('https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.1.1/patched-fonts/JetBrainsMono/Bold/JetBrainsMonoNerdFont-Bold.woff2') format('woff2');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'JetBrains Mono Nerd';
-  src: url('https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.1.1/patched-fonts/JetBrainsMono/Italic/JetBrainsMonoNerdFont-Italic.woff2') format('woff2');
-  font-weight: 400;
-  font-style: italic;
   font-display: swap;
 }
 
@@ -117,7 +107,7 @@ body {
 }
 
 body {
-  font-family: 'Noto Sans CJK SC', 'Noto Sans Mono CJK SC', 'Roboto', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-family: 'Symbols Nerd Font', 'Noto Sans CJK SC', 'Noto Sans Mono CJK SC', 'Roboto', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   line-height: 1.6;
   color: var(--text-color);
   background-color: var(--background-color);
@@ -441,7 +431,7 @@ body {
   overflow-x: auto;
   margin: 1rem 0;
   box-shadow: none;
-  font-family: 'Noto Sans Mono CJK SC', "JetBrains Mono", "Fira Code", "Cascadia Code", SFMono-Regular,
+  font-family: 'Symbols Nerd Font', 'Noto Sans Mono CJK SC', "JetBrains Mono", "Fira Code", "Cascadia Code", SFMono-Regular,
     Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -694,12 +684,12 @@ body {
   filter: saturate(0.9523809524) hue-rotate(180deg) invert(1);
 }
 
-/* 所有 code / pre code 默认使用 JetBrains Mono Nerd Font */
+/* Use the same symbol font in code with the existing monospace fallback. */
 code,
 pre code,
 .post-full-content .rendered-content code,
 .post-full-content .rendered-content pre code {
-  font-family: 'JetBrains Mono Nerd', 'JetBrains Mono', monospace !important;
+  font-family: 'Symbols Nerd Font', 'JetBrains Mono', monospace !important;
 }
 
 /* 自定义 APlayer 样式 */
@@ -732,6 +722,18 @@ pre code,
 
 #aplayer .aplayer-info {
   border-bottom: 0;
+}
+
+#aplayer .aplayer-bar {
+  background: var(--post-meta-color);
+}
+
+#aplayer .aplayer-played {
+  background: var(--text-color) !important;
+}
+
+#aplayer :is(.aplayer-loaded, .aplayer-thumb) {
+  display: none;
 }
 
 #aplayer.aplayer-waveform .aplayer-music {

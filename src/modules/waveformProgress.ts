@@ -1,7 +1,12 @@
 import { musicRhythm } from './musicRhythm';
 
-const FRAME_INTERVAL = 1000 / 30;
-const REST_THRESHOLD = 0.003;
+const FRAME_INTERVAL = 16;
+const STROKE_WIDTH = 1.5;
+const MAX_OFFSET = 10;
+const WAVE_SPEED = 0.24; // CSS pixels per millisecond
+const MIN_SWAY_HZ = 0;
+const MAX_SWAY_HZ = 12;
+const FULL_TURN = 2 * Math.PI;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 function formatTime(seconds: number): string {
@@ -35,17 +40,20 @@ export function mountWaveformProgress(
   slider.tabIndex = 0;
 
   const waveform = new Float32Array(1024);
+  const heights = [{ time: 0, offset: 0 }];
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0;
   let height = 24;
   let frame = 0;
   let lastDrawAt = 0;
+  let waveTime = 0;
+  let amplitude = 0;
+  let frequency = MIN_SWAY_HZ;
   let phase = 0;
-  let energy = 0;
   let dragging = false;
   let visible = true;
   let disposed = false;
-  let colors = { track: '#665c54', loaded: '#928374', played: '#ebdbb2', cursor: '#83a598' };
+  let colors = { unplayed: '#928374', played: '#ebdbb2' };
 
   const duration = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const progress = () => dragging
@@ -61,86 +69,76 @@ export function mountWaveformProgress(
   };
 
   function draw() {
-    if (!width || disposed) return;
-    const count = Math.max(48, Math.min(160, Math.ceil(width / 5)));
+    if (!width || !height || disposed) return;
     const middle = height / 2;
-    const centers: number[] = [];
-    const radii: number[] = [];
-    const string = new Path2D();
-    const ribbon = new Path2D();
+    const offsetLimit = Math.min(MAX_OFFSET, Math.max(0, middle - STROKE_WIDTH / 2));
+    const leftTime = waveTime - width / WAVE_SPEED;
+    // Keep one sample past the left edge so the line continues to the edge.
+    while (heights.length > 1 && heights[1].time <= leftTime) heights.shift();
 
-    for (let index = 0; index <= count; index++) {
-      const position = index / count;
-      const envelope = index === 0 || index === count ? 0 : Math.pow(Math.sin(Math.PI * position), 0.9);
-      const sampleIndex = Math.floor(position * (waveform.length - 8));
-      let sample = 0;
-      for (let offset = 0; offset < 8; offset++) sample += waveform[sampleIndex + offset];
-      sample /= 8;
-
-      // Low string modes supply the tension; real audio adds small ripples.
-      const vibration = Math.sin(phase) * 0.62
-        + Math.sin(Math.PI * position * 2 - phase * 1.3) * 0.28
-        + sample * 0.12;
-      const center = middle + envelope * energy * height * 0.22 * vibration;
-      const radius = envelope * (0.45 + energy * (2.7 + 0.45 * Math.sin(Math.PI * position * 3 + phase)));
-      centers.push(center);
-      radii.push(radius);
-      const x = position * width;
-      if (index === 0) {
-        string.moveTo(x, center);
-        ribbon.moveTo(x, center - radius);
-      } else {
-        string.lineTo(x, center);
-        ribbon.lineTo(x, center - radius);
-      }
+    const path = new Path2D();
+    const first = heights[0];
+    const firstX = width - (waveTime - first.time) * WAVE_SPEED;
+    const firstY = middle + first.offset * offsetLimit;
+    if (firstX > 0) {
+      path.moveTo(0, middle);
+      path.lineTo(Math.max(0, firstX - WAVE_SPEED * FRAME_INTERVAL), middle);
+      path.lineTo(firstX, firstY);
+    } else {
+      path.moveTo(firstX, firstY);
     }
-    for (let index = count; index >= 0; index--) {
-      ribbon.lineTo(index / count * width, centers[index] + radii[index]);
+    for (let index = 1; index < heights.length; index++) {
+      const { time, offset } = heights[index];
+      path.lineTo(width - (waveTime - time) * WAVE_SPEED, middle + offset * offsetLimit);
     }
-    ribbon.closePath();
 
+    // A hard color stop marks the seek position on a single, uniform stroke.
+    const position = progress();
+    drawing.strokeStyle = position === 0 ? colors.unplayed : colors.played;
+    if (position > 0 && position < 1) {
+      const gradient = drawing.createLinearGradient(0, 0, width, 0);
+      gradient.addColorStop(position, colors.played);
+      gradient.addColorStop(position, colors.unplayed);
+      drawing.strokeStyle = gradient;
+    }
     drawing.clearRect(0, 0, width, height);
-    drawing.lineWidth = 0.85;
+    drawing.lineWidth = STROKE_WIDTH;
     drawing.lineJoin = 'round';
     drawing.lineCap = 'round';
-    const paint = (color: string, opacity: number) => {
-      drawing.fillStyle = color;
-      drawing.strokeStyle = color;
-      drawing.globalAlpha = opacity * (0.16 + energy * 0.16);
-      drawing.fill(ribbon);
-      drawing.globalAlpha = opacity * 0.55;
-      drawing.stroke(ribbon);
-      drawing.globalAlpha = opacity;
-      drawing.stroke(string);
-    };
-    paint(colors.track, 0.85);
-    let loaded = 0;
-    if (duration() > 0 && audio.buffered.length) {
-      loaded = clamp(audio.buffered.end(audio.buffered.length - 1) / duration());
-    }
-    for (const [portion, color] of [[loaded, colors.loaded], [progress(), colors.played]] as const) {
-      if (portion <= 0) continue;
-      drawing.save();
-      drawing.beginPath();
-      drawing.rect(0, 0, portion * width, height);
-      drawing.clip();
-      paint(color, 1);
-      drawing.restore();
-    }
-    const position = progress();
-    const point = position * count;
-    const left = Math.floor(point);
-    const right = Math.min(count, left + 1);
-    const cursorY = centers[left] + (centers[right] - centers[left]) * (point - left);
-    drawing.globalAlpha = 1;
-    drawing.fillStyle = colors.cursor;
-    drawing.beginPath();
-    drawing.arc(Math.max(2, Math.min(width - 2, position * width)), cursorY, dragging ? 3 : 2, 0, Math.PI * 2);
-    drawing.fill();
+    drawing.stroke(path);
   }
 
+  const waveActive = () => !motion.matches && !audio.paused && !audio.ended;
   const needsFrames = () => !disposed && visible && !document.hidden
-    && (dragging || (!motion.matches && ((!audio.paused && !audio.ended) || energy > REST_THRESHOLD)));
+    && (dragging || waveActive());
+
+  function advanceWave(elapsed: number) {
+    let level = 0;
+    let pulse = 0;
+    if (musicRhythm.readWaveform(waveform)) {
+      let sum = 0;
+      for (const value of waveform) sum += value * value;
+      // Compress loud peaks so heavily mastered tracks still show dynamics.
+      const rms = Math.max(0, Math.sqrt(sum / waveform.length) - 0.008);
+      level = rms / (rms + 0.32);
+      pulse = musicRhythm.getRhythmPulse();
+    }
+
+    const targetAmplitude = clamp(level * (1 + pulse * 0.48));
+    const amplitudeResponse = targetAmplitude > amplitude ? 55 : 180;
+    amplitude += (targetAmplitude - amplitude) * (1 - Math.exp(-elapsed / amplitudeResponse));
+
+    const pace = clamp(amplitude * 0.8 + pulse * 0.65);
+    const targetFrequency = MIN_SWAY_HZ + (MAX_SWAY_HZ - MIN_SWAY_HZ) * pace;
+    const frequencyResponse = targetFrequency > frequency ? 60 : 210;
+    const previousFrequency = frequency;
+    frequency += (targetFrequency - frequency) * (1 - Math.exp(-elapsed / frequencyResponse));
+    // Integrate frequency to keep the oscillator phase continuous.
+    phase = (phase + FULL_TURN * (previousFrequency + frequency) / 2 * elapsed / 1000) % FULL_TURN;
+    waveTime += elapsed;
+    // Only sample the right edge. Earlier heights move left without changing.
+    heights.push({ time: waveTime, offset: Math.sin(phase) * amplitude });
+  }
 
   function stop() {
     cancelAnimationFrame(frame);
@@ -149,7 +147,7 @@ export function mountWaveformProgress(
 
   function start() {
     if (!frame && needsFrames()) {
-      lastDrawAt = performance.now() - FRAME_INTERVAL;
+      lastDrawAt = performance.now();
       frame = requestAnimationFrame(tick);
     }
   }
@@ -157,20 +155,10 @@ export function mountWaveformProgress(
   function tick(now: number) {
     frame = 0;
     if (!needsFrames()) return;
-    if (now - lastDrawAt >= FRAME_INTERVAL) {
-      const delta = Math.min(0.1, Math.max(0.001, (now - lastDrawAt) / 1000));
+    const elapsed = now - lastDrawAt;
+    if (elapsed >= FRAME_INTERVAL) {
       lastDrawAt = now;
-      let target = 0;
-      if (!motion.matches && !audio.paused && !audio.ended && musicRhythm.readWaveform(waveform)) {
-        let sum = 0;
-        for (const value of waveform) sum += value * value;
-        target = clamp(Math.sqrt(Math.sqrt(sum / waveform.length)) * 1.9);
-      }
-      const response = target > energy ? 0.07 : 0.17;
-      energy += (target - energy) * (1 - Math.exp(-delta / response));
-      if (target === 0 && energy < REST_THRESHOLD) energy = 0;
-      if (motion.matches) energy = 0;
-      phase = (phase + delta * (9 + energy * 5)) % (Math.PI * 20);
+      if (waveActive()) advanceWave(elapsed);
       if (dragging) updateAria();
       draw();
     }
@@ -180,7 +168,8 @@ export function mountWaveformProgress(
   const refresh = () => {
     updateAria();
     if (visible && !document.hidden) draw();
-    start();
+    if (needsFrames()) start();
+    else stop();
   };
 
   const resize = () => {
@@ -192,18 +181,19 @@ export function mountWaveformProgress(
     drawing.setTransform(ratio, 0, 0, ratio, 0, 0);
     const style = getComputedStyle(container);
     colors = {
-      track: style.getPropertyValue('--border-color').trim() || colors.track,
-      loaded: style.getPropertyValue('--post-meta-color').trim() || colors.loaded,
+      unplayed: style.getPropertyValue('--post-meta-color').trim() || colors.unplayed,
       played: style.getPropertyValue('--text-color').trim() || colors.played,
-      cursor: style.getPropertyValue('--link-color').trim() || colors.cursor,
     };
     refresh();
   };
 
   const reset = () => {
-    energy = 0;
+    amplitude = 0;
+    frequency = MIN_SWAY_HZ;
     phase = 0;
-    waveform.fill(0);
+    waveTime = 0;
+    heights.length = 1;
+    heights[0] = { time: 0, offset: 0 };
     refresh();
   };
   const beginDrag = () => { dragging = true; start(); };
@@ -246,7 +236,7 @@ export function mountWaveformProgress(
     else stop();
   });
   intersectionObserver.observe(slider);
-  const mediaEvents = ['play', 'pause', 'ended', 'timeupdate', 'seeked', 'durationchange', 'loadedmetadata', 'progress'] as const;
+  const mediaEvents = ['play', 'pause', 'ended', 'timeupdate', 'seeked', 'durationchange', 'loadedmetadata'] as const;
   for (const event of mediaEvents) audio.addEventListener(event, refresh);
   audio.addEventListener('loadstart', reset);
   slider.addEventListener('mousedown', beginDrag);

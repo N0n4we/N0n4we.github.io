@@ -748,6 +748,10 @@ class MusicRhythmController {
     return true;
   }
 
+  getRhythmPulse(): number {
+    return Math.max(this.beatPulse, this.bassPulse, this.midPulse, this.highPulse);
+  }
+
   setPlaying(isPlaying: boolean): void {
     this.desiredPlaying = isPlaying;
 

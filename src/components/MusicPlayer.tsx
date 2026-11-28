@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import APlayer from 'aplayer';
 import { mountWaveformProgress } from '../modules/waveformProgress';
 import {
@@ -72,27 +72,13 @@ const songs: Song[] = [
 
 export default function MusicPlayer() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const rhythmCalibrationRef = useRef<MusicRhythmCalibration>(
-    songs[0].rhythmCalibration,
-  );
-  const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-
-  // The logo and progress waveform share one audio source and analyser.
-  useEffect(() => {
-    musicRhythm.connect(audioElement, rhythmCalibrationRef.current);
-    return () => musicRhythm.disconnect(audioElement);
-  }, [audioElement]);
 
   useEffect(() => {
-    musicRhythm.setPlaying(isPlaying);
-  }, [isPlaying]);
-
-  useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
 
     const ap = new APlayer({
-      container: containerRef.current,
+      container,
       listFolded: true,
       autoplay: false,
       loop: 'all',
@@ -101,19 +87,18 @@ export default function MusicPlayer() {
       audio: songs,
     });
 
-    // Expose the underlying <audio> element for the page-wide rhythm engine.
     const audio = ap.audio;
-    if (audio) setAudioElement(audio);
+    musicRhythm.connect(audio, songs[0].rhythmCalibration);
     const removeWaveform = mountWaveformProgress(
-      containerRef.current,
+      container,
       audio,
       seconds => ap.seek(seconds),
       () => ap.toggle(),
     );
 
+    let disposed = false;
     ap.on('listswitch', ({ index }) => {
-      rhythmCalibrationRef.current = songs[index].rhythmCalibration;
-      musicRhythm.connect(audio, rhythmCalibrationRef.current);
+      if (!disposed) musicRhythm.connect(audio, songs[index].rhythmCalibration);
     });
 
     // Browsers block audible autoplay until the first user interaction.
@@ -134,16 +119,26 @@ export default function MusicPlayer() {
     window.addEventListener('click', startAfterInteraction);
     window.addEventListener('keydown', startAfterInteraction);
 
-    ap.on('play', () => {
-      setIsPlaying(true);
+    const onPlay = () => {
+      musicRhythm.setPlaying(true);
       removeInteractionListeners();
-    });
-    ap.on('pause', () => setIsPlaying(false));
-    ap.on('ended', () => setIsPlaying(false));
+    };
+    const onStop = () => musicRhythm.setPlaying(false);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onStop);
+    audio.addEventListener('ended', onStop);
 
     return () => {
+      disposed = true;
       removeInteractionListeners();
       removeWaveform();
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onStop);
+      audio.removeEventListener('ended', onStop);
+      musicRhythm.disconnect(audio);
+      // destroy() clears src. Ignore the resulting error so the discarded
+      // player cannot schedule a track skip against the shared container.
+      audio.addEventListener('error', event => event.stopImmediatePropagation(), { capture: true });
       ap.destroy();
     };
   }, []);
