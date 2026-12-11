@@ -20,6 +20,13 @@ const assetUrl = (path: string) =>
 
 const songs: Song[] = [
   {
+    name: '53 - jonathan anthem',
+    artist: 'poleax',
+    url: assetUrl('songs/poleax - 53 - jonathan anthem.m4a'),
+    cover: assetUrl('songs/poleax - 53 - jonathan anthem.jpg'),
+    rhythmCalibration: MUSIC_RHYTHM_CALIBRATIONS.mia,
+  },
+  {
     name: 'How to practice opening your eyes underwater',
     artist: 'slowly, slowly',
     url: assetUrl('songs/How to practice opening your eyes underwater.mp3'),

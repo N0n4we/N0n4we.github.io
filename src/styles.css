@@ -736,13 +736,21 @@ pre code,
   display: none;
 }
 
+#aplayer.aplayer-waveform {
+  --waveform-height: 32px;
+}
+
+#aplayer.aplayer-waveform .aplayer-info {
+  padding-top: 10px;
+}
+
 #aplayer.aplayer-waveform .aplayer-music {
-  margin-bottom: 6px;
+  margin-bottom: 2px;
 }
 
 #aplayer.aplayer-waveform .aplayer-controller {
   align-items: center;
-  height: 24px;
+  height: var(--waveform-height);
 }
 
 #aplayer.aplayer-waveform .aplayer-bar-wrap {
@@ -750,7 +758,7 @@ pre code,
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 24px;
+  height: var(--waveform-height);
   padding: 0;
   touch-action: none;
 }
@@ -770,6 +778,7 @@ pre code,
   width: 100%;
   height: 100%;
   pointer-events: none;
+  filter: drop-shadow(0 0 1px color-mix(in srgb, var(--text-color) 28%, transparent));
 }
 
 #aplayer.aplayer-waveform .aplayer-bar-wrap:focus-visible {

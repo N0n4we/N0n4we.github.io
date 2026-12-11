@@ -1,12 +1,8 @@
 import { musicRhythm } from './musicRhythm';
 
 const FRAME_INTERVAL = 16;
-const STROKE_WIDTH = 1.5;
-const MAX_OFFSET = 10;
-const WAVE_SPEED = 0.24; // CSS pixels per millisecond
-const MIN_SWAY_HZ = 0;
-const MAX_SWAY_HZ = 12;
-const FULL_TURN = 2 * Math.PI;
+const SAMPLE_INTERVAL = 32;
+const STROKE_WIDTH = 2;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 function formatTime(seconds: number): string {
@@ -22,8 +18,9 @@ export function mountWaveformProgress(
   toggle: () => void,
 ): () => void {
   const slider = container.querySelector<HTMLElement>('.aplayer-bar-wrap');
-  const playedBar = container.querySelector<HTMLElement>('.aplayer-played');
-  if (!slider || !playedBar) return () => {};
+  const unplayedBar = slider?.querySelector<HTMLElement>('.aplayer-bar');
+  const playedBar = unplayedBar?.querySelector<HTMLElement>('.aplayer-played');
+  if (!slider || !unplayedBar || !playedBar) return () => {};
 
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
@@ -40,20 +37,19 @@ export function mountWaveformProgress(
   slider.tabIndex = 0;
 
   const waveform = new Float32Array(1024);
-  const heights = [{ time: 0, offset: 0 }];
+  const bars: { above: number; below: number }[] = [];
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0;
-  let height = 24;
+  let height = 0;
+  let barCount = 0;
   let frame = 0;
   let lastDrawAt = 0;
-  let waveTime = 0;
-  let amplitude = 0;
-  let frequency = MIN_SWAY_HZ;
-  let phase = 0;
+  let lastSampleAt = 0;
   let dragging = false;
   let visible = true;
   let disposed = false;
-  let colors = { unplayed: '#928374', played: '#ebdbb2' };
+  let playedColor: string;
+  let unplayedColor: string;
 
   const duration = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const progress = () => dragging
@@ -71,39 +67,27 @@ export function mountWaveformProgress(
   function draw() {
     if (!width || !height || disposed) return;
     const middle = height / 2;
-    const offsetLimit = Math.min(MAX_OFFSET, Math.max(0, middle - STROKE_WIDTH / 2));
-    const leftTime = waveTime - width / WAVE_SPEED;
-    // Keep one sample past the left edge so the line continues to the edge.
-    while (heights.length > 1 && heights[1].time <= leftTime) heights.shift();
-
+    const spacing = width / barCount;
+    const reach = middle - 3;
     const path = new Path2D();
-    const first = heights[0];
-    const firstX = width - (waveTime - first.time) * WAVE_SPEED;
-    const firstY = middle + first.offset * offsetLimit;
-    if (firstX > 0) {
-      path.moveTo(0, middle);
-      path.lineTo(Math.max(0, firstX - WAVE_SPEED * FRAME_INTERVAL), middle);
-      path.lineTo(firstX, firstY);
-    } else {
-      path.moveTo(firstX, firstY);
-    }
-    for (let index = 1; index < heights.length; index++) {
-      const { time, offset } = heights[index];
-      path.lineTo(width - (waveTime - time) * WAVE_SPEED, middle + offset * offsetLimit);
+    for (let index = 0; index < barCount; index++) {
+      const x = width - (index + 0.5) * spacing;
+      const bar = bars[index];
+      path.moveTo(x, middle - Math.max(1, (bar?.above ?? 0) * reach));
+      path.lineTo(x, middle + Math.max(1, (bar?.below ?? 0) * reach));
     }
 
-    // A hard color stop marks the seek position on a single, uniform stroke.
+    // Keep the seek boundary at its exact position between or within bars.
     const position = progress();
-    drawing.strokeStyle = position === 0 ? colors.unplayed : colors.played;
+    drawing.strokeStyle = position === 0 ? unplayedColor : playedColor;
     if (position > 0 && position < 1) {
       const gradient = drawing.createLinearGradient(0, 0, width, 0);
-      gradient.addColorStop(position, colors.played);
-      gradient.addColorStop(position, colors.unplayed);
+      gradient.addColorStop(position, playedColor);
+      gradient.addColorStop(position, unplayedColor);
       drawing.strokeStyle = gradient;
     }
     drawing.clearRect(0, 0, width, height);
     drawing.lineWidth = STROKE_WIDTH;
-    drawing.lineJoin = 'round';
     drawing.lineCap = 'round';
     drawing.stroke(path);
   }
@@ -112,32 +96,24 @@ export function mountWaveformProgress(
   const needsFrames = () => !disposed && visible && !document.hidden
     && (dragging || waveActive());
 
-  function advanceWave(elapsed: number) {
-    let level = 0;
-    let pulse = 0;
-    if (musicRhythm.readWaveform(waveform)) {
-      let sum = 0;
-      for (const value of waveform) sum += value * value;
-      // Compress loud peaks so heavily mastered tracks still show dynamics.
-      const rms = Math.max(0, Math.sqrt(sum / waveform.length) - 0.008);
-      level = rms / (rms + 0.32);
-      pulse = musicRhythm.getRhythmPulse();
+  function sampleWave() {
+    if (!musicRhythm.readWaveform(waveform)) return;
+
+    let positiveEnergy = 0;
+    let negativeEnergy = 0;
+    for (const value of waveform) {
+      if (value >= 0) positiveEnergy += value * value;
+      else negativeEnergy += value * value;
     }
 
-    const targetAmplitude = clamp(level * (1 + pulse * 0.48));
-    const amplitudeResponse = targetAmplitude > amplitude ? 55 : 180;
-    amplitude += (targetAmplitude - amplitude) * (1 - Math.exp(-elapsed / amplitudeResponse));
-
-    const pace = clamp(amplitude * 0.8 + pulse * 0.65);
-    const targetFrequency = MIN_SWAY_HZ + (MAX_SWAY_HZ - MIN_SWAY_HZ) * pace;
-    const frequencyResponse = targetFrequency > frequency ? 60 : 210;
-    const previousFrequency = frequency;
-    frequency += (targetFrequency - frequency) * (1 - Math.exp(-elapsed / frequencyResponse));
-    // Integrate frequency to keep the oscillator phase continuous.
-    phase = (phase + FULL_TURN * (previousFrequency + frequency) / 2 * elapsed / 1000) % FULL_TURN;
-    waveTime += elapsed;
-    // Only sample the right edge. Earlier heights move left without changing.
-    heights.push({ time: waveTime, offset: Math.sin(phase) * amplitude });
+    // Measure each half independently and compress loud peaks to retain detail.
+    const gain = 1 + musicRhythm.getRhythmPulse() * 0.3;
+    const barHeight = (energy: number) => {
+      const rms = Math.max(0, Math.sqrt(2 * energy / waveform.length) - 0.008);
+      return clamp(gain * rms / (rms + 0.2));
+    };
+    bars.unshift({ above: barHeight(positiveEnergy), below: barHeight(negativeEnergy) });
+    if (bars.length > barCount) bars.pop();
   }
 
   function stop() {
@@ -155,10 +131,12 @@ export function mountWaveformProgress(
   function tick(now: number) {
     frame = 0;
     if (!needsFrames()) return;
-    const elapsed = now - lastDrawAt;
-    if (elapsed >= FRAME_INTERVAL) {
+    if (now - lastDrawAt >= FRAME_INTERVAL) {
       lastDrawAt = now;
-      if (waveActive()) advanceWave(elapsed);
+      if (waveActive() && now - lastSampleAt >= SAMPLE_INTERVAL) {
+        lastSampleAt = now;
+        sampleWave();
+      }
       if (dragging) updateAria();
       draw();
     }
@@ -175,25 +153,20 @@ export function mountWaveformProgress(
   const resize = () => {
     width = slider.clientWidth;
     height = slider.clientHeight;
+    barCount = Math.min(125, Math.round(width / 5) || 1);
+    bars.length = Math.min(bars.length, barCount);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     drawing.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const style = getComputedStyle(container);
-    colors = {
-      unplayed: style.getPropertyValue('--post-meta-color').trim() || colors.unplayed,
-      played: style.getPropertyValue('--text-color').trim() || colors.played,
-    };
+    playedColor = getComputedStyle(playedBar).backgroundColor;
+    unplayedColor = getComputedStyle(unplayedBar).backgroundColor;
     refresh();
   };
 
   const reset = () => {
-    amplitude = 0;
-    frequency = MIN_SWAY_HZ;
-    phase = 0;
-    waveTime = 0;
-    heights.length = 1;
-    heights[0] = { time: 0, offset: 0 };
+    bars.length = 0;
+    lastSampleAt = 0;
     refresh();
   };
   const beginDrag = () => { dragging = true; start(); };
