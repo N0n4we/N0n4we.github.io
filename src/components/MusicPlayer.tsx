@@ -20,6 +20,13 @@ const assetUrl = (path: string) =>
 
 const songs: Song[] = [
   {
+    name: 'Zephyra/Zephyrus',
+    artist: 'HydraDubz x mellodeez.',
+    url: assetUrl('songs/HydraDubz x mellodeez - Zephyra-Zephyrus.m4a'),
+    cover: assetUrl('songs/HydraDubz x mellodeez - Zephyra-Zephyrus.jpg'),
+    rhythmCalibration: MUSIC_RHYTHM_CALIBRATIONS.mia,
+  },
+  {
     name: '53 - jonathan anthem',
     artist: 'poleax',
     url: assetUrl('songs/poleax - 53 - jonathan anthem.m4a'),
